@@ -177,11 +177,21 @@
         html += s ? storeRow(s, fmtDist(s.d) + ' · ± ' + walkMin(s.d) + ' min lopen')
           : '<div class="store">' + A.dot(c) + '<div class="info"><b>' + A.esc(A.meta(c).name) + '</b><small>Geen binnen 3 km gevonden</small></div></div>';
       });
-      var others = Object.keys(nearest).filter(function (c) { return planNames.indexOf(c) < 0; })
-        .sort(function (a, b) { return nearest[a].d - nearest[b].d; });
+      // andere supermarkten, ook die uit staan of (nog) geen prijzen hebben (Aldi)
+      var all = {};
+      lastNear.stores.forEach(function (s) {
+        s.d = dist(p, [s.lat, s.lon]);
+        if (!all[s.chain] || s.d < all[s.chain].d || (all[s.chain].togo && !s.togo)) all[s.chain] = s;
+      });
+      var data = {}; (A.data() || []).forEach(function (c) { data[c.n] = 1; });
+      var others = Object.keys(all).filter(function (c) { return planNames.indexOf(c) < 0; })
+        .sort(function (a, b) { return all[a].d - all[b].d; });
       if (others.length) {
         html += '<div class="note" style="margin:10px 0 4px">Andere supermarkten in de buurt:</div>';
-        others.slice(0, 6).forEach(function (c) { html += storeRow(nearest[c], fmtDist(nearest[c].d)); });
+        others.slice(0, 7).forEach(function (c) {
+          var tag = !data[c] ? ' · geen prijzen' : (!on[c] ? ' · staat uit' : '');
+          html += storeRow(all[c], fmtDist(all[c].d) + tag);
+        });
       }
     } else {
       var ks = Object.keys(nearest).sort(function (a, b) { return nearest[a].d - nearest[b].d; });
@@ -230,6 +240,12 @@
   }
   function drawRoute(from, to, line, cum, rt, stores) {
     layer.clearLayers();
+    if (rt.distance < 200 || dist([from.lat, from.lon], [to.lat, to.lon]) < 200) {
+      info('<div class="note">Je bent al op je bestemming 🙂 Kijk bij <b>📍 Dichtbij</b> voor winkels hier in de buurt.</div>');
+      L.marker([from.lat, from.lon], { icon: meIcon(), interactive: false }).addTo(layer);
+      map.setView([from.lat, from.lon], 15);
+      return;
+    }
     L.polyline(line, { color: '#12A150', weight: 6, opacity: 0.85 }).addTo(layer);
     L.marker([from.lat, from.lon], { icon: meIcon(), interactive: false }).addTo(layer);
     L.marker([to.lat, to.lon], { icon: L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [6, 26],

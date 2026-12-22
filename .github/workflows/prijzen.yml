@@ -11,6 +11,7 @@ on:
     paths: ['data/**', '.github/workflows/prijzen.yml']
 permissions:
   contents: write
+  actions: write     # voor het wakker-houden hieronder
 concurrency:
   group: boodschapdata
   cancel-in-progress: false
@@ -35,3 +36,10 @@ jobs:
           git commit -q -m "Prijzen $(date -u +%F)"
           # altijd maar 1 versie bewaren, zodat de repo niet elke dag 10 MB groter wordt
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" boodschapdata
+      # GitHub zet geplande taken stil na 60 dagen zonder activiteit in de repo.
+      # Elke dag "aanzetten" houdt hem wakker (ook als er een tijd niets aan de app verandert).
+      - name: Taak wakker houden
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prijzen.yml/enable" || true

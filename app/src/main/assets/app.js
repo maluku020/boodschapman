@@ -71,6 +71,9 @@
     if (/abort|time/i.test(m)) return 'Het duurde te lang. Probeer het zo nog eens.';
     if (/fetch|network|resolve|connect|offline/i.test(m)) return 'Geen internet? Controleer je verbinding.';
     if (/429/.test(m)) return 'Te veel verzoeken. Wacht even.';
+    if (/HTTP 5\d\d/.test(m)) return 'De dienst is even overbelast of in onderhoud. Probeer het zo nog eens.';
+    if (/HTTP 404/.test(m)) return 'Niet gevonden bij de dienst.';
+    if (/HTTP 4\d\d/.test(m)) return 'De dienst weigerde de vraag (' + m.match(/HTTP \d+/)[0] + ').';
     if (/json|unexpected/i.test(m)) return 'De bron gaf een vreemd antwoord.';
     return m || 'Onbekende fout';
   }
@@ -501,7 +504,7 @@
     }).join('');
     html += '<div style="display:flex;gap:8px;margin-top:12px">' +
       (st.own ? '<button class="btn" id="alt-auto" style="flex:1">↺ Automatisch</button>' : '') +
-      (ch && st.sel.p.l ? '<button class="btn" id="alt-web" style="flex:1">🌐 Bekijk in webwinkel</button>' : '') + '</div>';
+      (ch && st.sel.p.l ? '<button class="btn" id="alt-web" style="flex:1">🌐 ' + (/boodschaapje/.test(ch.u) ? 'Bekijk op boodschaapje.nl' : 'Bekijk in webwinkel') + '</button>' : '') + '</div>';
     openSheet(html);
     var body = $('sheet-body');
     body.onclick = function (e) {
