@@ -372,6 +372,12 @@
   }
 
   /* ---------- tekenen: uitkomst ---------- */
+  // wat je echt betaalt (hele verpakkingen), naast de eerlijke vergelijking (plan.total, omgerekend)
+  function planReal(plan) {
+    var t = 0;
+    plan.assign.forEach(function (a) { t += RES.found[a[0]].stores[a[1]].price; });
+    return t;
+  }
   function planInner(plan) {
     var byStore = {};
     plan.assign.forEach(function (a) { (byStore[a[1]] = byStore[a[1]] || []).push(a[0]); });
@@ -380,10 +386,14 @@
       var sum = 0;
       var lines = byStore[s].map(function (idx) {
         var r = RES.found[idx], st = r.stores[s];
-        sum += st.cmp;
+        sum += st.price;     // wat je aan de kassa betaalt
+        // andere verpakking: echte prijs rechts, omgerekende prijs klein eronder
+        var conv = st.other && Math.abs(st.cmp - st.price) > 0.005 && r.target ?
+          ' · ≈ ' + eur(st.cmp) + ' voor ' + (r.it.qty > 1 ? r.it.qty + '× ' : '') + BM.sizeLabel(r.target) : '';
         return '<div class="line"><div class="what">' + (r.it.qty > 1 ? r.it.qty + '× ' : '') + esc(r.it.raw) +
-          dealBadge(st.sel.p) + '<small>' + esc(st.sel.p.n) + (st.sel.p.s ? ' · ' + esc(st.sel.p.s) : '') + esc(dealNote(st.sel.p)) + '</small></div>' +
-          '<div class="pr">' + (st.other ? '<span class="approx">≈ </span>' : '') + eur(st.cmp) + '</div></div>';
+          dealBadge(st.sel.p) + '<small>' + esc(st.sel.p.n) + (st.sel.p.s ? ' · ' + esc(st.sel.p.s) : '') + esc(dealNote(st.sel.p)) +
+          (conv ? '<span class="approx">' + esc(conv) + '</span>' : '') + '</small></div>' +
+          '<div class="pr">' + eur(st.price) + '</div></div>';
       }).join('');
       return '<div class="stop"><div class="stop-h">' + dot(s) + esc(meta(s).name) + staleBadge(s) + '<span class="sum">' + eur(sum) + '</span></div>' + lines + '</div>';
     }).join('');
@@ -398,7 +408,7 @@
     if (!RES || !RES.rec || S.list.length < 4) { b.hidden = true; return; }
     var names = RES.rec.stores.map(function (s) { return meta(s).name; });
     b.innerHTML = '<span>💡</span><span class="s-what">' + esc(names.length === 1 ? 'Alles bij ' + names[0] : names.join(' + ')) +
-      '</span><span class="s-eur">' + eur(RES.rec.total) + '</span><span class="s-go">bekijk ↓</span>';
+      '</span><span class="s-eur">' + eur(planReal(RES.rec)) + '</span><span class="s-go">bekijk ↓</span>';
     b.hidden = false;
   }
   function renderResult() {
@@ -434,10 +444,12 @@
       ' zelf weer aanzetten bij <b>Instellingen</b>. Komen er weer nieuwe prijzen, dan gaat ' + (one1 ? 'hij' : 'het') + ' vanzelf weer aan.' +
       '<button class="btn full" id="stale-ok">Oké</button></div>'; }
     html += '<div class="card plan"><h3>💡 SLIMSTE PLAN</h3>' +
-      '<div class="big">' + head + ': <span class="eur">' + eur(rec.total) + '</span></div>';
+      '<div class="big">' + head + ': <span class="eur">' + eur(planReal(rec)) + '</span></div>' +
+      (Math.abs(planReal(rec) - rec.total) > 0.05 ? '<div class="note">Dat betaal je aan de kassa. Sommige pakken zijn groter of kleiner; ' +
+        'eerlijk vergeleken (zelfde hoeveelheden) is het ' + eur(rec.total) + '. Daarmee vergelijkt de app de winkels.</div>' : '');
     if (save1 > 0.005) html += '<div class="save">€' + save1.toFixed(2).replace('.', ',') + ' goedkoper dan alles bij ' + esc(meta(one.stores[0]).name) + '</div>';
     else if (saveW > 0.005) html += '<div class="save">€' + saveW.toFixed(2).replace('.', ',') + ' goedkoper dan bij ' + esc(meta(worst.n).name) + '</div>';
-    if (rec !== one && one) html += '<div class="alt">Liever 1 winkel? Alles bij ' + esc(meta(one.stores[0]).name) + ': ' + eur(one.total) +
+    if (rec !== one && one) html += '<div class="alt">Liever 1 winkel? Alles bij ' + esc(meta(one.stores[0]).name) + ': ' + eur(planReal(one)) +
       (one.missing.length > rec.missing.length ? ' (maar daar mis je ' + (one.missing.length - rec.missing.length) + ' product' +
         (one.missing.length - rec.missing.length === 1 ? '' : 'en') + ')' : '') + '</div>';
     else if (RES.plans[2] && RES.plans[2] !== rec && one && one.total - RES.plans[2].total > 0.005 && S.cfg.maxStores >= 2)
@@ -667,7 +679,8 @@
       return best;
     },
     itemName: function (idx) { var r = RES.found[idx]; return (r.it.qty > 1 ? r.it.qty + '× ' : '') + r.it.raw; },
-    itemPrice: function (idx, chain) { return RES.found[idx].stores[chain].cmp; },
+    itemPrice: function (idx, chain) { return RES.found[idx].stores[chain].price; },
+    planReal: function (plan) { return planReal(plan); },
     show: show,
     data: function () { return DATA; },
     dealPct: dealPct, isStale: isStale, freshText: freshText, niceDate: niceDate,

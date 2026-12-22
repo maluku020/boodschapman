@@ -294,9 +294,9 @@
               '<button class="go" data-url="' + A.esc(routeLink(s)) + '">Route ›</button></div>';
           });
         var homePlan = res.rec;
-        html += '<div class="note" style="margin-top:6px">Totaal onderweg: <b>' + A.eur(plan.total) + '</b>';
+        html += '<div class="note" style="margin-top:6px">Totaal onderweg: <b>' + A.eur(A.planReal(plan)) + '</b>';
         if (homePlan) {
-          var diff = plan.total - homePlan.total;
+          var diff = plan.total - homePlan.total;     // vergelijken met omgerekende prijzen (eerlijk)
           html += Math.abs(diff) < 0.01 ? ' (net zo goedkoop als je slimste plan)'
             : diff > 0 ? ' (' + A.eur(diff) + ' duurder dan je slimste plan, maar het ligt op je weg)'
             : ' (' + A.eur(-diff) + ' goedkoper dan je slimste plan!)';
