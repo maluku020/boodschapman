@@ -571,6 +571,8 @@
     if (!o.kinds.length && !o.sizes.length) html += '<div class="note" style="margin-top:12px">' +
       (Object.keys(r.stores).length ? 'Hier is niet veel meer keuze in. Tik in het overzicht hieronder op een winkel om zelf een product te kiezen.'
         : 'Niets gevonden. Probeer een korter of gewoner woord, bijvoorbeeld "kip" in plaats van "kippenpootjes".') + '</div>';
+    html += '<button class="btn" id="more-ssc" style="width:100%;margin-top:12px">🔎 Bekijk "' + esc(base || it.raw) + '" op Supermarktscanner</button>' +
+      '<div class="note" style="margin-top:4px">Daar staan ook AH, Aldi, Dirk en PLUS. Opent in je browser.</div>';
     html += '<div class="lbl" style="margin-top:12px">OF TYP HET ZELF</div><div style="display:flex;gap:8px"><input id="more-in" value="' + esc(it.raw) +
       '" style="flex:1"><button class="btn" id="more-ok">OK</button></div>';
     openSheet(html);
@@ -582,6 +584,7 @@
       var b = e.target.closest('[data-txt]');
       if (b) { setTxt(b.getAttribute('data-txt')); return; }
       if (e.target.id === 'more-ok') setTxt($('more-in').value);
+      if (e.target.closest('#more-ssc')) openUrl('https://www.supermarktscanner.nl/product.php?keyword=' + encodeURIComponent(base || it.raw));
     };
     $('more-in').onkeydown = function (e) { if (e.key === 'Enter') setTxt(this.value); };
   }
