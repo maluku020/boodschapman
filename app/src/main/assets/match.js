@@ -451,7 +451,11 @@
       var mine = chosen && chosen[ch.n];
       var sel = null, own = false;
       if (mine) {
-        for (var i = 0; i < cands.length; i++) if (cands[i].p.n === mine) { sel = cands[i]; own = true; break; }
+        // onthouden als "naam␁maat" (oud: alleen naam)
+        var mi = String(mine).split('\u0001'), mn = mi[0], ms = mi.length > 1 ? mi[1] : null;
+        for (var i = 0; i < cands.length; i++) {
+          if (cands[i].p.n === mn && (ms === null || (cands[i].p.s || '') === ms)) { sel = cands[i]; own = true; break; }
+        }
         if (sel) { sel.cmp = cmpPrice(sel, target); sel.other = !!(target && (!sel.z || sel.z.u !== target.u || Math.abs(sel.z.v / target.v - 1) > 0.15)); }
       }
       if (!sel) {

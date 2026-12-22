@@ -155,8 +155,9 @@
       var n = c.n;
       if (isStale(n)) {
         if (S.cfg.chains[n] && !userOn[n] && !auto[n]) { S.cfg.chains[n] = 0; auto[n] = 1; off.push(meta(n).name); }
-      } else if (auto[n]) {
-        delete auto[n]; delete userOn[n]; S.cfg.chains[n] = 1; back.push(meta(n).name);
+      } else {
+        if (auto[n]) { delete auto[n]; S.cfg.chains[n] = 1; back.push(meta(n).name); }
+        delete userOn[n];        // weer vers: jouw "toch aan" geldt niet meer voor een volgende keer dat hij oud wordt
       }
     });
     S.cfg.autoOff = auto; S.cfg.userOn = userOn; S.cfg.staleDone = 1;
@@ -178,13 +179,14 @@
     return caches.open('bm-prices').then(function (c) { return c.match(CACHE_KEY); })
       .then(function (r) { return r ? r.json() : null; }).catch(function () { return null; });
   }
+  // geeft true als het bewaren gelukt is (anders bewaren we ook de "built" niet, zodat hij later opnieuw downloadt)
   function cachePut(text) {
-    if (!window.caches) return;
+    if (!window.caches) return Promise.resolve(false);
     try {
-      caches.open('bm-prices').then(function (c) {
+      return caches.open('bm-prices').then(function (c) {
         return c.put(CACHE_KEY, new Response(text, { headers: { 'Content-Type': 'application/json' } }));
-      }).catch(function () {});
-    } catch (e) {}
+      }).then(function () { return true; }, function () { return false; });
+    } catch (e) { return Promise.resolve(false); }
   }
   // eigen bestand van GitHub; mislukt dat, dan Checkjebon
   function fetchOwn() {
@@ -219,10 +221,13 @@
         return fetchOwn().catch(function () { return fetchCjb(); }).then(function (res) {
           var json = JSON.parse(res.txt);
           if (!json || !json.length) throw new Error('Leeg bestand');
-          cachePut(res.txt);
           res.meta.checked = Date.now();
-          save('bm_meta', res.meta);
           useData(json, res.meta);
+          return cachePut(res.txt).then(function (ok) {
+            var m = {}; for (var k in res.meta) if (res.meta.hasOwnProperty(k)) m[k] = res.meta[k];
+            if (!ok) m.built = '';        // cache en meta moeten bij elkaar horen
+            save('bm_meta', m);
+          });
           if (force) toast('Prijzen bijgewerkt ✔');
         });
       };
@@ -243,12 +248,18 @@
       });
     });
   }
-  // terug in de app na een tijdje: even kijken of er nieuwe prijzen zijn
+  // terug in de app na een tijdje: alleen het kleine meta.json bekijken (niet alles opnieuw inlezen)
+  function checkForNew() {
+    var m = load('bm_meta', {});
+    if (m.checked && Date.now() - m.checked < CHECK_EVERY) return;
+    if (m.src !== 'github' || !m.built) { loadPrices(true); return; }
+    fetchT(OWN_META, { cache: 'no-store' }, 15000).then(function (r) { return r.json(); }).then(function (nm) {
+      if (nm.built === m.built) { m.checked = Date.now(); save('bm_meta', m); return; }
+      loadPrices(true);
+    }).catch(function () {});
+  }
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && DATA) {
-      var m = load('bm_meta', {});
-      if (!m.checked || Date.now() - m.checked > CHECK_EVERY) loadPrices(false);
-    }
+    if (document.visibilityState === 'visible' && DATA) checkForNew();
   });
 
   function activeChains() {
@@ -262,6 +273,7 @@
     var t = String(text).trim(), qty = 1, m;
     if ((m = t.match(/^(\d+)\s*x\s+(.+)$/i)) || (m = t.match(/^(\d+)x(\D.*)$/i))) { qty = +m[1]; t = m[2]; }
     else if ((m = t.match(/^(.+?)\s+x\s*(\d+)$/i))) { qty = +m[2]; t = m[1]; }
+    else if ((m = t.match(/^(.+?)\s+(\d+)\s*x$/i))) { qty = +m[2]; t = m[1]; }      // "melk 2x"
     else if ((m = t.match(/^(\d+)\s+([a-zà-ü].*)$/i)) && !/^(kg|kilo|g|gr|gram|l|liter|ml|cl|stuks?|st|rol|rollen)\b/i.test(m[2])) {
       // "2 melk" = 2 pakken; "10 eieren" / "6 bananen" = een pak van 10 / 6 stuks
       if (+m[1] <= 3) { qty = +m[1]; t = m[2]; } else t = m[2] + ' ' + m[1];
@@ -269,7 +281,9 @@
     return { raw: t.trim(), qty: Math.max(1, Math.min(qty || 1, 50)) };
   }
   function addItems(text) {
-    var parts = String(text || '').split(/[\n,;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    // "melk 1,5l": een komma tussen cijfers is een decimaal, geen nieuw product
+    var parts = String(text || '').replace(/(\d),(\d)/g, '$1\u0001$2').split(/[\n,;]+/)
+      .map(function (s) { return s.replace(/\u0001/g, ',').trim(); }).filter(Boolean);
     if (!parts.length) return;
     parts.forEach(function (p) {
       var it = splitQty(p);
@@ -333,7 +347,8 @@
     for (var k = 2; k <= S.cfg.maxStores; k++) {
       var p = plans[k];
       if (!p || !rec) continue;
-      if (p.missing.length < rec.missing.length || rec.total - p.total >= S.cfg.minSave) rec = p;
+      if (p.missing.length < rec.missing.length ||
+          (p.missing.length === rec.missing.length && rec.total - p.total >= S.cfg.minSave)) rec = p;
     }
     RES = { items: items, found: found, plans: plans, rec: rec, ranking: ranking, names: names };
     renderItems();
@@ -487,7 +502,7 @@
       if (!keys.length) return '<div class="cmp-item"><button disabled>' + esc(r.it.raw) + '<span class="arrow" style="color:var(--red)">niet gevonden</span></button></div>';
       var rows = keys.map(function (k, j) {
         var st = r.stores[k];
-        return '<button class="cmp-row' + (j === 0 ? ' cheap' : '') + '" data-pick="' + i + '|' + k + '">' + dot(k) +
+        return '<button class="cmp-row' + (j === 0 ? ' cheap' : '') + '" data-pick="' + i + '|' + esc(k) + '">' + dot(k) +
           '<div class="what">' + esc(meta(k).name) + (st.own ? '<span class="own">★ zelf gekozen</span>' : '') + dealBadge(st.sel.p) + staleBadge(k) +
           '<small>' + esc(st.sel.p.n) + (st.sel.p.s ? ' · ' + esc(st.sel.p.s) : '') + esc(dealNote(st.sel.p)) + '</small></div>' +
           '<div class="pr">' + (st.other ? '<span class="approx">≈ </span>' : '') + eur(st.cmp) + '</div></button>';
@@ -510,7 +525,7 @@
     var html = '<h2>' + dot(chain) + ' ' + esc(r.it.raw) + ' bij ' + esc(meta(chain).name) + '</h2>' +
       '<div class="note">Kies wat jij echt koopt. De app onthoudt het.</div>';
     html += st.alts.map(function (c, j) {
-      var sel = c.p.n === st.sel.p.n;
+      var sel = c.p === st.sel.p;
       return '<button class="alt-row' + (sel ? ' sel' : '') + '" data-alt="' + j + '"><div class="what">' + (sel ? '✓ ' : '') + esc(c.p.n) + dealBadge(c.p) +
         '<small>' + esc(c.p.s || '') + (unitText(c) ? ' · ' + unitText(c) : '') + esc(dealNote(c.p)) + '</small></div><div class="pr">' + eur(c.p.p) + '</div></button>';
     }).join('');
@@ -525,7 +540,7 @@
       if (b) {
         var c = st.alts[+b.getAttribute('data-alt')];
         S.chosen[key] = S.chosen[key] || {};
-        S.chosen[key][chain] = c.p.n;
+        S.chosen[key][chain] = c.p.n + '\u0001' + (c.p.s || '');     // naam + maat (namen zijn niet uniek: 7up 0,5 l / 1 l / 1,5 l)
         save('bm_chosen', S.chosen); closeSheet(); recompute(); toast('Onthouden ✔');
         return;
       }
@@ -674,7 +689,8 @@
       var best = plans[1] || null;
       for (var k = 2; k <= S.cfg.maxStores; k++) {
         var p = plans[k]; if (!p || !best) continue;
-        if (p.missing.length < best.missing.length || best.total - p.total >= S.cfg.minSave) best = p;
+        if (p.missing.length < best.missing.length ||
+            (p.missing.length === best.missing.length && best.total - p.total >= S.cfg.minSave)) best = p;
       }
       return best;
     },

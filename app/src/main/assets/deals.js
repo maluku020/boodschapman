@@ -38,7 +38,7 @@
     LIST.forEach(function (x) { per[x.ch.n] = (per[x.ch.n] || 0) + 1; });
     $('dchips').innerHTML = '<button data-c="all" class="' + (chain === 'all' ? 'on' : '') + '">Alle (' + LIST.length + ')</button>' +
       Object.keys(per).sort(function (a, b) { return per[b] - per[a]; }).map(function (n) {
-        return '<button data-c="' + n + '" class="' + (chain === n ? 'on' : '') + '">' + A.dot(n) + A.esc(A.meta(n).name) + ' (' + per[n] + ')</button>';
+        return '<button data-c="' + A.esc(n) + '" class="' + (chain === n ? 'on' : '') + '">' + A.dot(n) + A.esc(A.meta(n).name) + ' (' + per[n] + ')</button>';
       }).join('');
     var qn = BM.norm(query), toks = qn ? qn.split(' ') : [];
     var rows = LIST.filter(function (x) {

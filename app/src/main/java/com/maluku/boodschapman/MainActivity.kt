@@ -102,7 +102,10 @@ class MainActivity : Activity() {
     }
 
     private fun open(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (e: Exception) {} // geen app: niet crashen
+        val uri = Uri.parse(url)
+        // alleen gewone weblinks openen (geen rare "intent:"- of "file:"-links uit de prijsdata)
+        if (uri.scheme != "https" && uri.scheme != "http") return
+        try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (e: Exception) {} // geen app: niet crashen
     }
 
     inner class Bridge {

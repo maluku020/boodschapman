@@ -135,19 +135,12 @@ def main(repo, outdir):
     counts = {}
     out = []
     for ch in data:
-        seen = {}
-        items = []
+        best = {}          # (naam, maat) → goedkoopste schone regel
+        order = []
         for p in ch.get('d', []):
             if not keep(p):
                 continue
             pr = p['p']
-            # dubbel (zelfde naam + maat): de goedkoopste houden
-            dk = (p['n'].strip().lower(), str(p.get('s', '')).strip().lower())
-            if dk in seen:
-                if pr < items[seen[dk]]['p']:
-                    items[seen[dk]] = dict(p)
-                continue
-            seen[dk] = len(items)
             q = {'n': p['n'], 'l': p.get('l', ''), 'p': round(pr, 2), 's': p.get('s', '')}
             size_now = str(p.get('s', '')).strip().lower()
             h = [pp for pp, ss in hist.get(key(ch['n'], p), []) if ss == size_now]   # alleen dezelfde verpakking
@@ -156,8 +149,15 @@ def main(repo, outdir):
                 if pr <= normal * (1 - DEAL_PCT) and normal - pr >= DEAL_EUR and pr >= normal * (1 - MAX_DROP):
                     q['w'] = round(normal, 2)           # normale prijs: nu is het een actie
                     q['lo'] = 1 if pr <= min(h) else 0  # 1 = laagste prijs van de afgelopen periode
-                    deals += 1
-            items.append(q)
+            # dubbel (zelfde naam + maat): de goedkoopste (schone) regel houden
+            dk = (p['n'].strip().lower(), size_now)
+            if dk not in best:
+                order.append(dk)
+                best[dk] = q
+            elif q['p'] < best[dk]['p']:
+                best[dk] = q
+        items = [best[k] for k in order]
+        deals += sum(1 for q in items if 'w' in q)
         counts[ch['n']] = len(items)
         out.append({'n': ch['n'], 'c': ch.get('c', ch['n']), 'u': ch.get('u', ''), 'i': ch.get('i', ''), 'd': items})
 

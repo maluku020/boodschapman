@@ -122,8 +122,9 @@
     return out;
   }
 
-  function routeLink(s) {
-    var m = travel === 'car' ? 'driving' : travel === 'bike' ? 'bicycling' : 'walking';
+  function routeLink(s, tv) {
+    tv = tv || travel;
+    var m = tv === 'car' ? 'driving' : tv === 'bike' ? 'bicycling' : 'walking';
     return 'https://www.google.com/maps/dir/?api=1&destination=' + s.lat + ',' + s.lon + '&travelmode=' + m;
   }
 
@@ -207,15 +208,21 @@
   }
 
   /* ---------- 🧭 Onderweg ---------- */
+  var routeSeq = 0;
   function routeTo(dest) {
     ensureMap();
     if (!dest) { A.toast('Typ eerst waar je heen gaat'); return; }
     save('bm_dest', dest);
+    // elke zoekopdracht krijgt een nummer: een oud antwoord dat te laat binnenkomt wordt genegeerd,
+    // en de manier van reizen ligt vast op het moment dat je op Zoek tikt
+    var seq = ++routeSeq, tv = travel;
+    var live = function () { return seq === routeSeq && mode === 'route'; };
     busy('Je plek en de bestemming zoeken…');
     Promise.all([whereAmI(), geocode(dest)]).then(function (pp) {
+      if (!live()) return;
       var from = pp[0], to = pp[1];
       busy('Route berekenen…');
-      var prof = travel === 'car' ? 'car' : travel === 'bike' ? 'bike' : 'foot';
+      var prof = tv === 'car' ? 'car' : tv === 'bike' ? 'bike' : 'foot';
       var url = ROUTER + prof + '/route/v1/driving/' + from.lon + ',' + from.lat + ';' + to.lon + ',' + to.lat +
         '?overview=full&geometries=geojson';
       return A.fetchT(url, {}, 25000).then(function (r) { return r.json(); }).then(function (j) {
@@ -229,16 +236,18 @@
         var total = cum[cum.length - 1], step = Math.max(150, total / 150), pts = [line[0]], lastA = 0;
         for (var k = 1; k < line.length; k++) if (cum[k] - lastA >= step) { pts.push(line[k]); lastA = cum[k]; }
         pts.push(line[line.length - 1]);
-        var R = NEAR[travel];
+        if (!live()) return;
+        var R = NEAR[tv];
         var q = '[out:json][timeout:40];nwr["shop"="supermarket"](around:' + R + ',' +
           pts.map(function (p) { return p[0].toFixed(5) + ',' + p[1].toFixed(5); }).join(',') + ');out center tags;';
         return overpass(q).then(function (oj) {
-          drawRoute(from, to, line, cum, rt, storesFrom(oj));
+          if (live()) drawRoute(from, to, line, cum, rt, storesFrom(oj), tv);
         });
       });
-    }).catch(function (e) { info('<div class="note">' + A.esc(A.nlErr(e)) + '</div>'); });
+    }).catch(function (e) { if (live()) info('<div class="note">' + A.esc(A.nlErr(e)) + '</div>'); });
   }
-  function drawRoute(from, to, line, cum, rt, stores) {
+  function drawRoute(from, to, line, cum, rt, stores, tv) {
+    tv = tv || travel;
     layer.clearLayers();
     if (rt.distance < 200 || dist([from.lat, from.lon], [to.lat, to.lon]) < 200) {
       info('<div class="note">Je bent al op je bestemming 🙂 Kijk bij <b>📍 Dichtbij</b> voor winkels hier in de buurt.</div>');
@@ -253,12 +262,12 @@
     map.fitBounds(L.latLngBounds(line), { padding: [30, 30] });
 
     var on = {}; A.activeNames().forEach(function (c) { on[c] = 1; });
-    var R = NEAR[travel];
+    var R = NEAR[tv];
     var list = stores.filter(function (s) { return on[s.chain] && !s.togo; }).map(function (s) {
       var tr = toRoute([s.lat, s.lon], line, cum);
       s.off = tr.d; s.along = tr.along;
       // heen en terug naar de winkel + even binnen (parkeren met de auto)
-      s.extra = Math.round(2 * tr.d / 1000 / SPEED[travel] * 60) + (travel === 'car' ? 3 : 0);
+      s.extra = Math.round(2 * tr.d / 1000 / SPEED[tv] * 60) + (tv === 'car' ? 3 : 0);
       return s;
     }).filter(function (s) { return s.off <= R; });
 
@@ -271,7 +280,7 @@
     });
 
     var mins = Math.round(rt.duration / 60), km = (rt.distance / 1000).toFixed(1).replace('.', ',');
-    var how = { foot: 'lopen', bike: 'fietsen', car: 'rijden' }[travel];
+    var how = { foot: 'lopen', bike: 'fietsen', car: 'rijden' }[tv];
     var html = '<div class="note">Route: ' + km + ' km · ± ' + mins + ' min ' + how + '. ' +
       (Object.keys(best).length === 0 ? 'Geen supermarkten van jouw winkels' : Object.keys(best).length === 1 ? '1 soort supermarkt' :
         Object.keys(best).length + ' soorten supermarkten') + ' onderweg.</div>';
@@ -291,11 +300,14 @@
             html += '<div class="store">' + A.dot(c) + '<div class="info"><b>' + A.esc(s.name) + '</b><small>' +
               (s.street ? A.esc(s.street) + ' · ' : '') + '± ' + s.extra + ' min om · na ' + fmtDist(s.along) +
               '</small><small>Haal hier: ' + what + ' (' + A.eur(sum) + ')</small></div>' +
-              '<button class="go" data-url="' + A.esc(routeLink(s)) + '">Route ›</button></div>';
+              '<button class="go" data-url="' + A.esc(routeLink(s, tv)) + '">Route ›</button></div>';
           });
         var homePlan = res.rec;
         html += '<div class="note" style="margin-top:6px">Totaal onderweg: <b>' + A.eur(A.planReal(plan)) + '</b>';
-        if (homePlan) {
+        if (homePlan && plan.missing.length > homePlan.missing.length) {
+          html += ' (niet te vergelijken met je slimste plan: onderweg mis je ' + (plan.missing.length - homePlan.missing.length) + ' product' +
+            (plan.missing.length - homePlan.missing.length === 1 ? '' : 'en') + ')';
+        } else if (homePlan) {
           var diff = plan.total - homePlan.total;     // vergelijken met omgerekende prijzen (eerlijk)
           html += Math.abs(diff) < 0.01 ? ' (net zo goedkoop als je slimste plan)'
             : diff > 0 ? ' (' + A.eur(diff) + ' duurder dan je slimste plan, maar het ligt op je weg)'
@@ -315,7 +327,7 @@
         var s = best[c];
         return '<div class="store">' + A.dot(c) + '<div class="info"><b>' + A.esc(s.name) + '</b><small>' +
           (s.street ? A.esc(s.street) + ' · ' : '') + '± ' + s.extra + ' min om</small></div>' +
-          '<button class="go" data-url="' + A.esc(routeLink(s)) + '">Route ›</button></div>';
+          '<button class="go" data-url="' + A.esc(routeLink(s, tv)) + '">Route ›</button></div>';
       }).join('');
     }
     info(html);
@@ -328,7 +340,7 @@
     $('routeform').hidden = mode !== 'route';
     setTimeout(function () { if (map) map.invalidateSize(); }, 50);
   }
-  $('m-near').onclick = function () { window.MAP.near(); };
+  $('m-near').onclick = function () { routeSeq++; window.MAP.near(); };
   $('m-route').onclick = function () {
     mode = 'route'; setSeg(); info('');
     if (map) layer.clearLayers();
