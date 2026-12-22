@@ -39,6 +39,7 @@
     if (z.u === 'g') return z.v >= 1000 ? (z.v / 1000).toString().replace('.', ',') + ' kg' : Math.round(z.v) + ' g';
     if (z.u === 'ml') return z.v >= 1000 ? (z.v / 1000).toString().replace('.', ',') + ' l' : Math.round(z.v) + ' ml';
     if (z.u === 'wb') return z.v + ' wasbeurten';
+    if (z.u === 'any') return z.v + ' g/ml';
     return z.v + (z.v === 1 ? ' stuk' : ' stuks');
   }
 
@@ -66,7 +67,12 @@
     m = s.match(/^\s*(\d+)\s+(?=\D)/);
     if (m && !size) { qty = parseInt(m[1], 10) || 1; s = s.replace(m[0], ' '); }
     m = s.match(/\s(\d+)\s*$/);
-    if (m && !size && words(s).length <= 3) { size = { u: 'st', v: parseInt(m[1], 10) }; s = s.replace(m[0], ' '); }
+    if (m && !size && words(s).length <= 3) {
+      var nv = parseInt(m[1], 10);
+      // "eieren 10" = 10 stuks; "kip 500" = 500 gram (of ml): grote getallen zijn een gewicht/inhoud
+      size = nv >= 50 ? { u: 'any', v: nv } : { u: 'st', v: nv };
+      s = s.replace(m[0], ' ');
+    }
     if (size && !(size.v > 0)) size = null;          // "melk 0l" → geen maat
     // winkelnaam alleen als eerste/laatste woord of na "bij"/"van" ("Care Plus spray" is geen PLUS)
     var only = null, ws0 = words(s), drop = -1;
@@ -328,7 +334,7 @@
 
   /* Prijs om eerlijk te vergelijken: bij een andere verpakking omgerekend naar de normale maat */
   function cmpPrice(c, target) {
-    if (target && c.z && c.z.u === target.u && c.z.v > 0) {
+    if (target && c.z && (c.z.u === target.u || (target.u === 'any' && (c.z.u === 'g' || c.z.u === 'ml'))) && c.z.v > 0) {
       var r = c.z.v / target.v;
       if (r < 0.85 || r > 1.15) return c.p.p / r;
     }
@@ -343,7 +349,10 @@
     pool = pool.filter(function (c) { return c.sc === maxSc; }); // precies het woord gaat voor een samenstelling
     function within(c, lo, hi) {
       if (!target) return true;
-      var ok = function (z) { if (!z || z.u !== target.u) return false; var r = z.v / target.v; return r >= lo && r <= hi; };
+      var ok = function (z) {
+        if (!z || (z.u !== target.u && !(target.u === 'any' && (z.u === 'g' || z.u === 'ml')))) return false;
+        var r = z.v / target.v; return r >= lo && r <= hi;
+      };
       if (ok(c.z)) return true;
       // "Croissants 6 stuks" (240 g): ook de maat uit de naam telt
       if (c.zn === undefined) c.zn = parseSize(c.p.n);
@@ -392,6 +401,12 @@
   function findItem(q, chains, chosen) {
     if (q.only) chains = chains.filter(function (c) { return c.n === q.only; });
     var r = findItem0(q, chains, chosen);
+    if (!Object.keys(r.stores).length && q.size) {
+      var qs = {}; for (var k0 in q) if (q.hasOwnProperty(k0) && k0 !== '_set') qs[k0] = q[k0];
+      qs.size = null;
+      var rs = findItem0(qs, chains, chosen);
+      if (Object.keys(rs.stores).length) { rs.q = q; rs.dropped = [sizeLabel(q.size)]; return rs; }
+    }
     if (Object.keys(r.stores).length || q.toks.length < 2) return r;
     var best = null;
     for (var i = q.toks.length - 1; i >= 0; i--) {
