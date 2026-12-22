@@ -379,7 +379,8 @@
           (r.dropped && r.dropped.length ? ' · zonder "' + r.dropped.join(' ') + '"' : '');
       } else if (!DATA) sub = '…';
       return '<div class="item' + (miss ? ' missing' : '') + '" data-i="' + i + '">' +
-        '<div class="name">' + esc(it.raw) + '<small>' + esc(sub) + '</small></div>' +
+        '<div class="name">' + esc(it.raw) + '<small>' + esc(sub) + '</small>' +
+          (r && DATA ? '<button class="more" data-more="1">' + (miss ? '🔎 Hulp bij zoeken' : '☰ Meer keuze') + '</button>' : '') + '</div>' +
         '<div class="qty"><button data-q="-1">−</button><span>' + it.qty + '</span><button data-q="1">＋</button></div>' +
         '<button class="del" data-del="1" aria-label="Weg">✕</button></div>';
     }).join('');
@@ -551,6 +552,39 @@
       if (e.target.id === 'alt-web') openUrl(ch.u + st.sel.p.l);
     };
   }
+  /* ---------- meer keuze: andere soort of hoeveelheid ("kip" → kipfilet / 1 kg) ---------- */
+  function moreSheet(i) {
+    var it = S.list[i], r = RES && RES.items[i];
+    if (!it || !r || !r.q) return;
+    var q = r.q, o = BM.options(q, activeChains(), r.target);
+    var base = q.toks.join(' ');
+    var bij = q.only ? ' bij ' + q.only : '';
+    var sizeTxt = q.size && q.size.u !== 'any' ? ' ' + BM.sizeLabel(q.size) : '';
+    var html = '<h2>' + esc(it.raw) + '</h2><div class="note">Tik op wat je bedoelt. Je lijstje past zich meteen aan.</div>';
+    if (o.kinds.length) html += '<div class="lbl" style="margin-top:12px">WELKE SOORT?</div><div class="chips">' + o.kinds.map(function (k) {
+      return '<button class="chip" data-txt="' + esc(k.text + sizeTxt + bij) + '">' + esc(k.text) + ' <span class="dim">vanaf ' + eur(k.from) + '</span></button>';
+    }).join('') + '</div>';
+    if (o.sizes.length) html += '<div class="lbl" style="margin-top:12px">HOEVEEL?</div><div class="chips">' + o.sizes.map(function (z) {
+      var on = r.target && BM.sizeLabel(r.target) === z.label;
+      return '<button class="chip' + (on ? ' on' : '') + '" data-txt="' + esc(base + ' ' + z.label + bij) + '">' + (on ? '✓ ' : '') + esc(z.label) + '</button>';
+    }).join('') + '</div>';
+    if (!o.kinds.length && !o.sizes.length) html += '<div class="note" style="margin-top:12px">' +
+      (Object.keys(r.stores).length ? 'Hier is niet veel meer keuze in. Tik in het overzicht hieronder op een winkel om zelf een product te kiezen.'
+        : 'Niets gevonden. Probeer een korter of gewoner woord, bijvoorbeeld "kip" in plaats van "kippenpootjes".') + '</div>';
+    html += '<div class="lbl" style="margin-top:12px">OF TYP HET ZELF</div><div style="display:flex;gap:8px"><input id="more-in" value="' + esc(it.raw) +
+      '" style="flex:1"><button class="btn" id="more-ok">OK</button></div>';
+    openSheet(html);
+    function setTxt(t) {
+      t = String(t || '').trim(); if (!t) return;
+      it.raw = t; save('bm_list', S.list); closeSheet(); recompute(); toast('Aangepast: ' + t);
+    }
+    $('sheet-body').onclick = function (e) {
+      var b = e.target.closest('[data-txt]');
+      if (b) { setTxt(b.getAttribute('data-txt')); return; }
+      if (e.target.id === 'more-ok') setTxt($('more-in').value);
+    };
+    $('more-in').onkeydown = function (e) { if (e.key === 'Enter') setTxt(this.value); };
+  }
   function openUrl(u) {
     try { if (window.Native && Native.openUrl) { Native.openUrl(u); return; } } catch (e) {}
     window.open(u, '_blank');
@@ -637,7 +671,8 @@
       var i = +row.getAttribute('data-i'), it = S.list[i]; if (!it) return;
       var q = e.target.closest('[data-q]');
       if (q) { it.qty = Math.max(1, Math.min(50, it.qty + (+q.getAttribute('data-q')))); save('bm_list', S.list); recompute(); return; }
-      if (e.target.closest('[data-del]')) { S.list.splice(i, 1); save('bm_list', S.list); recompute(); }
+      if (e.target.closest('[data-del]')) { S.list.splice(i, 1); save('bm_list', S.list); recompute(); return; }
+      if (e.target.closest('[data-more]')) moreSheet(i);
     };
     $('result').onclick = function (e) {
       if (e.target.id === 'tomap') { show('v-map'); if (window.MAP) MAP.near(); return; }

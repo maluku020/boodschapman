@@ -91,8 +91,16 @@
       toks = toks.filter(function (w) { return w !== 'vers' && w !== 'verse'; });
       avoid = ['houdbare', 'houdbaar', 'hb', 'uht', 'diepvries'];
     }
-    return { raw: raw, qty: Math.max(1, Math.min(qty, 50)), size: size, toks: toks, avoid: avoid, only: only, rw: rawWords, key: toks.join(' ') + (size ? ' |' + size.u + size.v : '') + (avoid.length ? ' |vers' : '') + (only ? ' |@' + only : '') };
+    // "kipfilet beleg" / "kip plakjes": je wilt broodbeleg (klein pakje), geen kaas die "belegen" heet
+    var beleg = false;
+    if (toks.length > 1) {
+      var tb = toks.filter(function (w) { return !BELEG_W[w]; });
+      if (tb.length && tb.length < toks.length) { toks = tb; beleg = true; }
+    }
+    return { raw: raw, qty: Math.max(1, Math.min(qty, 50)), size: size, toks: toks, avoid: avoid, only: only, beleg: beleg, rw: rawWords,
+      key: toks.join(' ') + (size ? ' |' + size.u + size.v : '') + (avoid.length ? ' |vers' : '') + (beleg ? ' |beleg' : '') + (only ? ' |@' + only : '') };
   }
+  var BELEG_W = { beleg: 1, broodbeleg: 1, plakjes: 1, plakken: 1, vleeswaren: 1 };
   // spreektaal → zoals het in de winkel heet
   var ALIAS = { pindakaasje: 'pindakaas', colaatje: 'cola', biertje: 'bier', wcpapier: 'wcpapier', wasmidel: 'wasmiddel',
     afwas: 'afwasmiddel', melkje: 'melk', eitje: 'ei', eieren: 'eieren', ah: 'ah', calve: 'calve' };
@@ -257,7 +265,7 @@
           }
         }
       }
-      if (VARIANT[w]) variant = 1;
+      if (VARIANT[w] && !(q.beleg && /^(gerookte?|flinterdun|plakjes|beleg|gebraden|gegrilde|ovengebakken|overgebakken|vleeswaren)$/.test(w))) variant = 1;
       if (q.avoid && q.avoid.indexOf(w) >= 0) variant = 1;
     }
     // "doperwten en wortelen", "rijst met groente": een mengsel, liever het pure product
@@ -453,7 +461,20 @@
       c.typ = mn;
     });
     var plainAll = all.filter(function (c) { return !c.v; });
-    var target = q.size || typicalSize(plainAll.length ? plainAll : all);
+    var pool0 = plainAll.length ? plainAll : all;
+    // vlees om te koken: 100 g-pakjes zijn bijna altijd beleg. Neem de normale maat van de échte pakken (≥ 250 g).
+    var meatMin = 0;
+    q.toks.forEach(function (t) { if (MEAT[t]) meatMin = MEAT[t]; });
+    if (q.beleg && !q.size) {
+      var small = pool0.filter(function (c) { return c.z && c.z.u === 'g' && c.z.v <= 200; });
+      if (small.length) pool0 = small;
+      meatMin = 0;
+    }
+    if (meatMin && !q.size) {
+      var big = pool0.filter(function (c) { return c.z && c.z.u === 'g' && c.z.v >= meatMin; });
+      if (big.length >= 3) pool0 = big;
+    }
+    var target = q.size || typicalSize(pool0);
     var res = { q: q, target: target, stores: {} };
     var lists = {}, normal = [];
     chains.forEach(function (ch) {
@@ -495,6 +516,86 @@
       };
     });
     return res;
+  }
+
+  /* ---------- meer keuze: welke soorten en maten zijn er? ("kip" → kipfilet, drumsticks… / 250 g, 500 g, 1 kg) ---------- */
+  // vlees: zonder maat bedoel je een pak om te koken, geen beleg (kleinste "gewone" maat in gram)
+  var MEAT = { kip: 250, kipfilet: 250, kipdijfilet: 250, kippendijen: 250, kipdij: 250, drumsticks: 250, kipdrumsticks: 250,
+    kippenbouten: 250, kippenpoten: 250, kippenvleugels: 250, kipgehakt: 250, gehakt: 250, rundergehakt: 250, varkensgehakt: 250,
+    kipfiletblokjes: 250, kipreepjes: 200, kipshoarma: 250, shoarma: 250, speklappen: 250, karbonade: 250, biefstuk: 150,
+    hamlappen: 250, procureur: 250, riblappen: 250, kalkoenfilet: 250, zalm: 200, zalmfilet: 200, kabeljauw: 200, pangasius: 200 };
+  // woorden die eruit zien als een soort maar het niet zijn (merk, ander product)
+  var KIND_NO = { chocola: 1, piccola: 1, leverkaas: 1, uniekaas: 1, melkunie: 1, melkan: 1, hazelnootpasta: 1, chocoladepasta: 1,
+    speculoospasta: 1, kruidenpasta: 1, notenpasta: 1, pindapasta: 1, tandpasta: 1, currypasta: 1, tomatenpasta: 1, kleefpasta: 1, amandelpasta: 1, gehaktbrood: 1 };
+  function options(q, chains, target) {
+    var out = { kinds: [], sizes: [] };
+    if (!q || !q.toks.length) return out;
+    var forms = [];
+    q.toks.forEach(function (t) { (SYN[t] || []).concat([t]).forEach(function (f) { if (f.indexOf(' ') < 0) forms.push(f); }); });
+    var kinds = {}, sizes = {}, all = [], sizeC = [];
+    chains.forEach(function (ch) {
+      var qs = {}; for (var k in q) if (q.hasOwnProperty(k) && k !== '_set') qs[k] = q[k];
+      qs.size = null;
+      var cs = candidates(qs, ch).filter(function (c) { return !c.v; });
+      var mx = 0; cs.forEach(function (c) { if (c.sc > mx) mx = c.sc; });
+      cs.forEach(function (c) {
+        all.push(c);
+        var top = c.sc === mx;
+        for (var i = 0; i < c.p._w.length; i++) {
+          var w = c.p._w[i];
+          if (w.length < 3 || /\d/.test(w)) continue;
+          for (var f = 0; f < forms.length; f++) if (w.slice(-forms[f].length) === forms[f] || (w !== forms[f] && forms.indexOf(w.replace(/(en|s)$/, '')) >= 0)) {
+            (kinds[w] = kinds[w] || {})[ch.n] = Math.min((kinds[w] || {})[ch.n] || 1e9, c.p.p);
+            i = 1e9; break;
+          }
+        }
+        if (top) sizeC.push(c);
+        if (false && c.z && (c.z.u === 'g' || c.z.u === 'ml' || c.z.u === 'st') && c.z.v > 0) {
+          var v = c.z.u === 'st' ? Math.round(c.z.v) : (c.z.v >= 1000 ? Math.round(c.z.v / 250) * 250 : Math.round(c.z.v / 50) * 50);
+          if (!v) return;
+          var key = c.z.u + ':' + v;
+          (sizes[key] = sizes[key] || {})[ch.n] = 1;
+        }
+      });
+    });
+    var typ = target ? (target.u === 'any' ? { u: 'g', v: target.v } : target) : typicalSize(sizeC.length ? sizeC : all);
+    all.forEach(function (c) {
+      if (!typ || !c.z || c.z.u !== typ.u || !(c.z.v > 0)) return;
+      var r = c.z.v / typ.v; if (r < 0.25 || r > 4) return;
+      var v = c.z.u === 'st' ? Math.round(c.z.v) : (c.z.v >= 1000 ? Math.round(c.z.v / 250) * 250 : Math.round(c.z.v / 50) * 50);
+      if (!v) return;
+      (sizes[c.z.u + ':' + v] = sizes[c.z.u + ':' + v] || {})[c.ch.n] = 1;
+    });
+    var nCh = chains.length;
+    var need = nCh >= 3 ? 2 : 1;
+    var sameAsQuery = q.toks.length === 1 ? q.toks[0] : null;
+    Object.keys(kinds).forEach(function (w) {
+      var per = kinds[w], n = Object.keys(per).length;
+      if (n < need || w === sameAsQuery) return;
+      // klopt het woord echt? ("chocola" is geen cola, "melkunie" is een merk): dezelfde zoekregels als normaal
+      if (KIND_NO[w] || isBad(w) || /^(dreumes|peuter|baby|kinder|hond|kat)/.test(w)) return;
+      if (!productMatches(q, { n: w, _w: [w], p: 1 })) return;
+      var rq = parseQuery(w), hit = 0;
+      chains.forEach(function (ch) { if (hit < need && candidates(rq, ch).length) hit++; });
+      if (hit < need) return;
+      var min = 1e9; Object.keys(per).forEach(function (k) { if (per[k] < min) min = per[k]; });
+      out.kinds.push({ text: w, n: n, from: min });
+    });
+    out.kinds.sort(function (a, b) { return (b.n - a.n) || (a.from - b.from); });
+    out.kinds = out.kinds.slice(0, 10);
+    Object.keys(sizes).forEach(function (k) {
+      var n = Object.keys(sizes[k]).length;
+      if (n < (nCh <= 4 ? 1 : need)) return;
+      var pr = k.split(':');
+      out.sizes.push({ z: { u: pr[0], v: +pr[1] }, n: n });
+    });
+    // de maten die het meest voorkomen, dan op grootte
+    out.sizes.sort(function (a, b) { return b.n - a.n; });
+    out.sizes = out.sizes.slice(0, 6).sort(function (a, b) { return a.z.u === b.z.u ? a.z.v - b.z.v : (a.z.u < b.z.u ? -1 : 1); });
+    out.sizes.forEach(function (s) { s.label = sizeLabel(s.z); });
+    if (out.kinds.length < 2) out.kinds = [];
+    if (out.sizes.length < 2) out.sizes = [];
+    return out;
   }
 
   /* ---------- goedkoopste plan: 1, 2 of 3 winkels ---------- */
@@ -554,7 +655,7 @@
   root.BM = {
     isBad: isBad,
     norm: norm, words: words, parseSize: parseSize, sizeLabel: sizeLabel, parseQuery: parseQuery,
-    findItem: findItem, bestPlans: bestPlans, perStore: perStore, unitPrice: unitPrice
+    findItem: findItem, options: options, bestPlans: bestPlans, perStore: perStore, unitPrice: unitPrice
   };
   if (typeof module !== 'undefined') module.exports = root.BM;
 })(typeof window !== 'undefined' ? window : globalThis);
