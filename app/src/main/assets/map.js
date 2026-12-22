@@ -273,7 +273,8 @@
     var mins = Math.round(rt.duration / 60), km = (rt.distance / 1000).toFixed(1).replace('.', ',');
     var how = { foot: 'lopen', bike: 'fietsen', car: 'rijden' }[travel];
     var html = '<div class="note">Route: ' + km + ' km · ± ' + mins + ' min ' + how + '. ' +
-      (Object.keys(best).length === 1 ? '1 soort supermarkt' : Object.keys(best).length + ' soorten supermarkten') + ' onderweg.</div>';
+      (Object.keys(best).length === 0 ? 'Geen supermarkten van jouw winkels' : Object.keys(best).length === 1 ? '1 soort supermarkt' :
+        Object.keys(best).length + ' soorten supermarkten') + ' onderweg.</div>';
     var chains = Object.keys(best);
     var res = A.res();
     if (res && res.found && res.found.length && chains.length) {

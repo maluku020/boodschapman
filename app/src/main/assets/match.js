@@ -52,20 +52,32 @@
     var low = raw.toLowerCase().replace(/½/g, '0,5').replace(/¼/g, '0,25').replace(/¾/g, '0,75');
     PHRASE.forEach(function (p) { low = low.replace(p[0], p[1]); });
     var qty = 1, size = null, s = ' ' + low + ' ';
+    // eerst een multipak ("2 x 85 g", "6 x 1,5L"): dat is een maat, geen aantal
+    var mp = s.match(/(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*(kg|kilo|gram|gr|g|liter|ltr|lt|l|cl|ml|stuks|stuk|st)\b/);
+    if (mp) { var u0 = UNIT[mp[3]]; size = { u: u0[0], v: num(mp[1]) * num(mp[2]) * u0[1] }; s = s.replace(mp[0], ' '); }
     var m = s.match(/\s(\d+)\s*x\s/) || s.match(/\sx\s*(\d+)\s/);
     if (m) { qty = parseInt(m[1], 10) || 1; s = s.replace(m[0], ' '); }
-    m = s.match(/(\d+(?:[.,]\d+)?)\s*(kg|kilo|gram|gr|g|liter|ltr|lt|l|cl|ml|stuks|stuk|st|rollen|rol|wasbeurten)\b/);
-    if (m) { var u = UNIT[m[2]]; size = { u: u[0], v: num(m[1]) * u[1] }; s = s.replace(m[0], ' '); }
+    // "4 x 70 g", "6x33cl" = één verpakking van 280 g / 1,98 l
+    if (!size) {
+      m = s.match(/(\d+(?:[.,]\d+)?)\s*(kg|kilo|gram|gr|g|liter|ltr|lt|l|cl|ml|stuks|stuk|st|rollen|rol|wasbeurten)\b/);
+      if (m) { var u = UNIT[m[2]]; size = { u: u[0], v: num(m[1]) * u[1] }; s = s.replace(m[0], ' '); }
+    }
     // los getal: vooraan = aantal ("2 melk"), achteraan = stuks ("eieren 10")
     m = s.match(/^\s*(\d+)\s+(?=\D)/);
     if (m && !size) { qty = parseInt(m[1], 10) || 1; s = s.replace(m[0], ' '); }
     m = s.match(/\s(\d+)\s*$/);
-    if (m && !size) { size = { u: 'st', v: parseInt(m[1], 10) }; s = s.replace(m[0], ' '); }
+    if (m && !size && words(s).length <= 3) { size = { u: 'st', v: parseInt(m[1], 10) }; s = s.replace(m[0], ' '); }
     if (size && !(size.v > 0)) size = null;          // "melk 0l" → geen maat
-    var only = null;
-    words(s).forEach(function (w) { if (CHAIN_WORD[w] && !only) only = CHAIN_WORD[w]; });
-    if (only) s = ' ' + words(s).filter(function (w) { return !CHAIN_WORD[w] && w !== 'albert'; }).join(' ') + ' ';
-    var toks = words(s).filter(function (w) { return !STOP[w] && !SIZEW[w] && (w.length > 1 || /\d/.test(w)); });
+    // winkelnaam alleen als eerste/laatste woord of na "bij"/"van" ("Care Plus spray" is geen PLUS)
+    var only = null, ws0 = words(s), drop = -1;
+    ws0.forEach(function (w, i) {
+      if (only || !CHAIN_WORD[w]) return;
+      if (i === 0 || i === ws0.length - 1 || ws0[i - 1] === 'bij' || ws0[i - 1] === 'van' ||
+          (w === 'heijn' && ws0[i - 1] === 'albert')) { only = CHAIN_WORD[w]; drop = i; }
+    });
+    if (only) s = ' ' + ws0.filter(function (w, i) { return i !== drop && !(w === 'albert' && only === 'ah'); }).join(' ') + ' ';
+    var rawWords = words(s);
+    var toks = rawWords.filter(function (w) { return !STOP[w] && !SIZEW[w] && !/^\d+x$/.test(w) && (w.length > 1 || /\d/.test(w)); });
     toks = toks.map(function (w) { return ALIAS[w] || w; });
     // "verse melk": vers is geen woord in de naam, maar houdbaar wil je dan juist niet
     var avoid = [];
@@ -73,7 +85,7 @@
       toks = toks.filter(function (w) { return w !== 'vers' && w !== 'verse'; });
       avoid = ['houdbare', 'houdbaar', 'hb', 'uht', 'diepvries'];
     }
-    return { raw: raw, qty: Math.max(1, Math.min(qty, 50)), size: size, toks: toks, avoid: avoid, only: only, key: toks.join(' ') + (size ? ' |' + size.u + size.v : '') + (avoid.length ? ' |vers' : '') + (only ? ' |@' + only : '') };
+    return { raw: raw, qty: Math.max(1, Math.min(qty, 50)), size: size, toks: toks, avoid: avoid, only: only, rw: rawWords, key: toks.join(' ') + (size ? ' |' + size.u + size.v : '') + (avoid.length ? ' |vers' : '') + (only ? ' |@' + only : '') };
   }
   // spreektaal → zoals het in de winkel heet
   var ALIAS = { pindakaasje: 'pindakaas', colaatje: 'cola', biertje: 'bier', wcpapier: 'wcpapier', wasmidel: 'wasmiddel',
@@ -171,6 +183,9 @@
      Geeft ook de positie terug, zodat we zien wat ervoor staat. */
   function tokenHit(tok, ws) {
     var forms = SYN[tok] || [tok], best = null;
+    if (forms.indexOf(tok) < 0) {     // "druif" zoekt "druiven", maar precies "druif" mag ook (lager)
+      for (var e = 0; e < ws.length; e++) if (ws[e] === tok) { best = { sc: 1, i: e }; break; }
+    }
     for (var f = 0; f < forms.length; f++) {
       var t = forms[f];
       if (t.indexOf(' ') > 0) {   // woordgroep, bv. "zwarte peper"
@@ -213,7 +228,8 @@
       score += h.sc;
     }
     // zoekwoord pas ná "voor/met/in…": bijzaak ("mix voor gehakt", "pasta met kaas")
-    for (var k = 0; k < first; k++) if (PREP[ws[k]] && !qset[ws[k]]) return 0;
+    var typed = q._typed || (q._typed = makeSet(q.rw || []));
+    for (var k = 0; k < first; k++) if (PREP[ws[k]] && !qset[ws[k]] && !typed[ws[k]]) return 0;
     var variant = 0;
     for (var j = 0; j < ws.length; j++) {
       var w = ws[j];
@@ -271,7 +287,7 @@
     if (!q.toks.length) return out;
     var list = chain.d;
     // snelle voorselectie: elk zoekwoord (of een vorm ervan) moet ergens in de naam staan
-    var need = q.toks.map(function (t) { return (SYN[t] || [t]).map(function (f) { return f.replace(/ /g, ''); }); });
+    var need = q.toks.map(function (t) { return (SYN[t] || [t]).concat([t]).map(function (f) { return f.replace(/ /g, ''); }); });
     for (var i = 0; i < list.length; i++) {
       var p = list[i];
       if (!(p.p > 0)) continue;
@@ -324,8 +340,12 @@
     pool = pool.filter(function (c) { return c.sc === maxSc; }); // precies het woord gaat voor een samenstelling
     function within(c, lo, hi) {
       if (!target) return true;
-      if (!c.z || c.z.u !== target.u) return false;
-      var r = c.z.v / target.v; return r >= lo && r <= hi;
+      var ok = function (z) { if (!z || z.u !== target.u) return false; var r = z.v / target.v; return r >= lo && r <= hi; };
+      if (ok(c.z)) return true;
+      // "Croissants 6 stuks" (240 g): ook de maat uit de naam telt
+      if (c.zn === undefined) c.zn = parseSize(c.p.n);
+      if (ok(c.zn)) { c.z = c.zn; return true; }
+      return false;
     }
     // aparte dingen eruit als er genoeg gewone keuze is
     var maxTyp = 0; pool.forEach(function (c) { if ((c.typ || 0) > maxTyp) maxTyp = c.typ || 0; });

@@ -116,10 +116,21 @@ def main(repo, outdir):
         for ch in data:
             for p in ch.get('d', []):
                 if keep(p):
-                    hist.setdefault(key(ch['n'], p), []).append(p['p'])
+                    # prijs + verpakking: wordt een pak kleiner (500 g → 400 g), dan is de lagere prijs geen actie
+                    hist.setdefault(key(ch['n'], p), []).append((p['p'], str(p.get('s', '')).strip().lower()))
 
-    latest_day, latest_sha = commits[-1]
-    data = load_version(repo, latest_sha)
+    # nieuwste versie; is die kapot, dan de versie daarvoor (tot 5 terug)
+    data = None
+    for latest_day, latest_sha in reversed(commits[-6:]):
+        try:
+            data = load_version(repo, latest_sha)
+            if isinstance(data, list) and data:
+                break
+        except Exception as e:
+            print('kapotte versie overgeslagen:', latest_day, e)
+        data = None
+    if data is None:
+        raise SystemExit('Geen bruikbare prijsversie gevonden')
     deals = 0
     counts = {}
     out = []
@@ -138,7 +149,8 @@ def main(repo, outdir):
                 continue
             seen[dk] = len(items)
             q = {'n': p['n'], 'l': p.get('l', ''), 'p': round(pr, 2), 's': p.get('s', '')}
-            h = hist.get(key(ch['n'], p), [])
+            size_now = str(p.get('s', '')).strip().lower()
+            h = [pp for pp, ss in hist.get(key(ch['n'], p), []) if ss == size_now]   # alleen dezelfde verpakking
             if len(h) >= MIN_DAYS:
                 normal = statistics.median(h)
                 if pr <= normal * (1 - DEAL_PCT) and normal - pr >= DEAL_EUR and pr >= normal * (1 - MAX_DROP):
