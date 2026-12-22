@@ -1,9 +1,11 @@
 /* BOODSCHAPMAN – kaart: winkels dichtbij en winkels onderweg.
-   Winkels: OpenStreetMap (Overpass). Adres zoeken: Nominatim. Route: OSRM (routing.openstreetmap.de). */
+   Winkels: stores.json van de GitHub-taak (OpenStreetMap), reserve: Overpass. Adres zoeken: Nominatim.
+   Route: OSRM (routing.openstreetmap.de). Kaart: OpenStreetMap-tegels, reserve: Esri. */
 (function () {
   'use strict';
   var A = window.APP;
-  var OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  var OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
   var ROUTER = 'https://routing.openstreetmap.de/routed-';
   var SPEED = { foot: 4.5, bike: 15, car: 28 };          // km/u om omrijden te schatten
   var NEAR = { foot: 250, bike: 400, car: 800 };          // zo ver van de route mag een winkel liggen (m)
@@ -11,6 +13,42 @@
 
   var map = null, layer = null, me = null, mode = 'near', travel = 'bike';
   var lastNear = null;   // {lat, lon, stores}
+  /* ---------- alle supermarkten van NL: klaargezet door de GitHub-taak (stores.json) ---------- */
+  var STORES_URL = 'https://raw.githubusercontent.com/maluku020/boodschapman/boodschapdata/stores.json';
+  var STORES = null, storesP = null;
+  function loadStores() {
+    if (STORES) return Promise.resolve(STORES);
+    if (storesP) return storesP;
+    var key = 'https://boodschapman.local/stores.json', fromCache = null;
+    var c0 = window.caches ? caches.open('bm-prices') : Promise.reject(new Error('geen cache'));
+    storesP = c0.then(function (c) { return c.match(key).then(function (r) { return r ? r.json() : null; }); })
+      .catch(function () { return null; })
+      .then(function (cached) {
+        fromCache = cached;
+        var fresh = cached && cached.built && (Date.now() - new Date(cached.built).getTime() < 7 * 864e5);
+        if (fresh) return cached;
+        return A.fetchT(STORES_URL, { cache: 'no-store' }, 30000).then(function (r) { return r.text(); }).then(function (txt) {
+          var j = JSON.parse(txt);
+          if (!j || !j.s || j.s.length < 1000) throw new Error('lijst onvolledig');
+          if (window.caches) caches.open('bm-prices').then(function (c) {
+            return c.put(key, new Response(txt, { headers: { 'Content-Type': 'application/json' } })); }).catch(function () {});
+          return j;
+        }).catch(function (e) { if (fromCache) return fromCache; throw e; });
+      })
+      .then(function (j) {
+        STORES = j.s.map(function (r) {
+          return { chain: r[0], lat: r[1], lon: r[2], name: r[3] || A.meta(r[0]).name, street: r[4] || '', city: '', togo: !!r[5], hours: '' };
+        });
+        return STORES;
+      });
+    storesP.catch(function () { storesP = null; });
+    return storesP;
+  }
+  // winkels binnen een vak (snel voorfilteren)
+  function storesInBox(minLat, maxLat, minLon, maxLon) {
+    return STORES.filter(function (s) { return s.lat >= minLat && s.lat <= maxLat && s.lon >= minLon && s.lon <= maxLon; })
+      .map(function (s) { var c = {}; for (var k in s) c[k] = s[k]; return c; });
+  }
   var nearBusy = false;
 
   function $(id) { return document.getElementById(id); }
@@ -47,10 +85,22 @@
   function ensureMap() {
     if (map) return;
     map = L.map('map', { zoomControl: false, attributionControl: true }).setView(DEFAULT_CENTER, 14);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      subdomains: 'abcd', maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/">CARTO</a>'
-    }).addTo(map);
+    // Kaartplaatjes van OpenStreetMap zelf. Lukken die niet (geblokkeerd/druk), dan automatisch
+    // naar de reservekaart van Esri. (CARTO vroeg in de app om een sleutel: "API KEY REQUIRED".)
+    var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-bijdragers'
+    });
+    var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19, attribution: 'Kaart © Esri, HERE, Garmin, © OpenStreetMap-bijdragers'
+    });
+    var bad = 0, ok = 0, switched = false;
+    osm.addTo(map);
+    osm.on('tileerror', function () {
+      bad++;
+      // alleen wisselen als er wél internet is (zonder internet helpt de reserve ook niet)
+      if (!switched && bad >= 4 && ok < 2 && navigator.onLine !== false) { switched = true; map.removeLayer(osm); esri.addTo(map); }
+    });
+    osm.on('tileload', function () { ok++; });
     layer = L.layerGroup().addTo(map);
   }
   function pinIcon(chain) {
@@ -137,9 +187,16 @@
     busy('Je plek zoeken…');
     whereAmI().then(function (p) {
       busy('Supermarkten in de buurt zoeken…');
-      var q = '[out:json][timeout:25];nwr["shop"="supermarket"](around:3000,' + p.lat + ',' + p.lon + ');out center tags;';
-      return overpass(q).then(function (j) {
-        lastNear = { lat: p.lat, lon: p.lon, stores: storesFrom(j), home: p.home, at: Date.now() };
+      var dLat = 3000 / 111000, dLon = 3000 / (111000 * Math.cos(p.lat * Math.PI / 180));
+      return loadStores().then(function () {
+        return storesInBox(p.lat - dLat, p.lat + dLat, p.lon - dLon, p.lon + dLon)
+          .filter(function (s) { return dist([p.lat, p.lon], [s.lat, s.lon]) <= 3000; });
+      }).catch(function () {
+        // reserve: zelf aan Overpass vragen
+        var q = '[out:json][timeout:25];nwr["shop"="supermarket"](around:3000,' + p.lat + ',' + p.lon + ');out center tags;';
+        return overpass(q).then(storesFrom);
+      }).then(function (list) {
+        lastNear = { lat: p.lat, lon: p.lon, stores: list, home: p.home, at: Date.now() };
         nearBusy = false;
         if (mode === 'near') drawNear();
       });
@@ -238,10 +295,23 @@
         pts.push(line[line.length - 1]);
         if (!live()) return;
         var R = NEAR[tv];
-        var q = '[out:json][timeout:40];nwr["shop"="supermarket"](around:' + R + ',' +
-          pts.map(function (p) { return p[0].toFixed(5) + ',' + p[1].toFixed(5); }).join(',') + ');out center tags;';
-        return overpass(q).then(function (oj) {
-          if (live()) drawRoute(from, to, line, cum, rt, storesFrom(oj), tv);
+        return loadStores().then(function () {
+          // eerst grof: binnen het vak om de route (+ marge), daarna precies in drawRoute
+          var la = line.map(function (q) { return q[0]; }), lo = line.map(function (q) { return q[1]; });
+          var mLat = R / 111000 * 1.5, mLon = R / (111000 * Math.cos(la[0] * Math.PI / 180)) * 1.5;
+          var box = storesInBox(Math.min.apply(null, la) - mLat, Math.max.apply(null, la) + mLat,
+            Math.min.apply(null, lo) - mLon, Math.max.apply(null, lo) + mLon);
+          // vereenvoudigde route (± 150 punten) om snel af te strepen wat ver weg ligt
+          return box.filter(function (s) {
+            for (var i = 0; i < pts.length; i++) if (dist([s.lat, s.lon], pts[i]) <= step + R * 1.5) return true;
+            return false;
+          });
+        }).catch(function () {
+          var q = '[out:json][timeout:40];nwr["shop"="supermarket"](around:' + R + ',' +
+            pts.map(function (p) { return p[0].toFixed(5) + ',' + p[1].toFixed(5); }).join(',') + ');out center tags;';
+          return overpass(q).then(storesFrom);
+        }).then(function (list) {
+          if (live()) drawRoute(from, to, line, cum, rt, list, tv);
         });
       });
     }).catch(function (e) { if (live()) info('<div class="note">' + A.esc(A.nlErr(e)) + '</div>'); });

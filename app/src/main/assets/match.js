@@ -112,7 +112,7 @@
     afwastabletten: ['vaatwastabletten', 'vaatwastabs', 'afwastabletten'], zout: ['zout', 'zeezout', 'keukenzout', 'jodiumzout', 'tafelzout'],
     peper: ['peper', 'zwarte peper', 'peperkorrels'], theezakjes: ['thee'], water: ['water', 'mineraalwater', 'bronwater'],
     pasta: ['penne', 'fusilli', 'macaroni', 'spaghetti', 'farfalle', 'tagliatelle', 'pasta'], pinda: ['pindas', 'pinda'], noot: ['noten'], koekje: ['koekjes'], broodje: ['broodjes', 'bolletjes', 'bollen', 'broodje'],
-    kip: ['kip', 'kipfilet', 'kippendijen', 'kippenpoten'], yoghurt: ['yoghurt', 'yogurt'], boter: ['boter', 'roomboter'],
+    kip: ['kipfilet', 'kippendijen', 'kipdijfilet', 'kippenpoten', 'kippenbouten', 'drumsticks', 'kipdrumsticks', 'kippenvleugels', 'hele kip'], yoghurt: ['yoghurt', 'yogurt'], boter: ['boter', 'roomboter'],
     vaatwastabletten: ['vaatwastabletten', 'vaatwasmiddel', 'vaatwastabs', 'vaatwas'], luier: ['luiers'], zalm: ['zalm', 'zalmfilet']
   };
 
@@ -153,7 +153,8 @@
     'scrocchi', 'goudkuipje', 'doritos', 'lays', 'lay', 'croky', 'tuc', 'pringles', 'cheetos', 'smiths', 'bolletje',
     'verkade', 'handgebrand', 'kettle', 'epixs', 'kronkels', 'hamka', 'tyrrells', 'croutons', 'confiture', 'vlaaifruit', 'vlaai',
     'spa', 'o2', 'sint', 'shot', 'shots', 'waterijsjes', 'ijsjes', 'naanbrood', 'naan', 'zuurkool', 'tonight', 'topping',
-    'groentetopping', 'stamppot', 'ice', 'icecream', 'cream', 'sangria', 'wijn', 'sal', 'nougatine', 'stem', 'crushed', 'baguette', 'baguettes', 'focaccia', 'ciabatta', 'pepernoten', 'kruidnoten', 'chocoladeletter', 'poeder', 'kindly', 'poke', 'bowl', 'airwick', 'navul', 'toiletblok', 'ambi', 'sandwich', 'sandwiches', 'tosti', 'nootjes', 'krakelingen', 'krakeling', 'toffee', 'toffees', 'stroop', 'chocolonely', 'bonbon', 'koekje', 'drop', 'spaghetti', 'macaroni', 'penne', 'fusilli', 'farfalle', 'tagliatelle', 'lasagne'];
+    'groentetopping', 'stamppot', 'ice', 'icecream', 'cream', 'sangria', 'wijn', 'sal', 'nougatine', 'stem', 'crushed', 'bapao', 'bapaos', 'pasteitje', 'pasteitjes', 'saucijzenbroodje', 'hotdogs', 'hotdog', 'maaltijdpannetje', 'nasi', 'bami',
+    'baguette', 'baguettes', 'focaccia', 'ciabatta', 'pepernoten', 'kruidnoten', 'chocoladeletter', 'poeder', 'kindly', 'poke', 'bowl', 'airwick', 'navul', 'toiletblok', 'ambi', 'sandwich', 'sandwiches', 'tosti', 'nootjes', 'krakelingen', 'krakeling', 'toffee', 'toffees', 'stroop', 'chocolonely', 'bonbon', 'koekje', 'drop', 'spaghetti', 'macaroni', 'penne', 'fusilli', 'farfalle', 'tagliatelle', 'lasagne'];
   var HEADSET = makeSet(HEADS);
   /* Varianten die je niet bedoelt als je ze niet noemt (vallen terug als er niets anders is) */
   var VARIANT = makeSet(['light', 'zero', 'cherry', 'lactosevrij', 'lactose', 'glutenvrij', 'suikervrij', 'decaf', 'cafeinevrij',
@@ -161,7 +162,9 @@
     'kids', 'mini', 'minis', 'proteine', 'protein', 'keto', 'navulling', 'navul', 'reisverpakking', 'sample', 'proefverpakking',
     'gekookte', 'gekleurde', 'cappuccino', 'latte', 'instant', 'aardbei', 'vanille', 'perzik', 'framboos', 'bosvruchten',
     'stracciatella', 'kers', 'mango', 'turkse', 'actie', 'gesuikerde', 'gedroogde', 'gekonfijte', 'koolhydraatarm', 'eiwitrijk', 'glutenvrije', 'alcoholvrij', 'alcoholvrije',
-    '0', 'decafe', 'vivera', 'plant', 'eiwit', 'electrolyte', 'vitamin', 'sugarfree', 'suikervrije', 'edition', 'twist']);
+    '0', 'decafe', 'vivera', 'plant', 'eiwit',
+    // beleg / vleeswaren: bij "kip" of "kipfilet" bedoel je meestal kip om te koken
+    'gerookte', 'gerookt', 'flinterdun', 'plakjes', 'beleg', 'gebraden', 'gegrilde', 'overgebakken', 'vleeswaren', 'ovengebakken', 'electrolyte', 'vitamin', 'sugarfree', 'suikervrije', 'edition', 'twist']);
   /* "zonder suiker", "0% vet", "geen zout": dan is het juist NIET het product */
   var NEG = makeSet(['zonder', 'geen', 'minder', 'weinig', 'min', '0', 'nul']);
   /* Na deze woorden komt een bijzaak: "mix voor gehakt", "kipfilet in olijfolie", "pasta met kaas" */

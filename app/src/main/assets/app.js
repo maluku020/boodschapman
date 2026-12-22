@@ -584,7 +584,7 @@
         (META.deals || 0).toLocaleString('nl-NL') + ' acties).' : 'Rechtstreeks uit de open data van <b>Checkjebon.nl</b> (GitHub-bestand niet bereikbaar, dus zonder acties).') +
       ' Winkels met ⚠️ hebben al lang geen nieuwe prijzen gehad. Aldi en Ekoplaza staan er nog niet in.</div>' +
       '<button class="btn full" id="reload">↻ Prijzen nu verversen</button></div>';
-    html += '<div class="card"><h3>OVER</h3><div class="note">BOODSCHAPMAN · alleen voor eigen gebruik. Kaart: © OpenStreetMap-bijdragers, © CARTO. ' +
+    html += '<div class="card"><h3>OVER</h3><div class="note">BOODSCHAPMAN · alleen voor eigen gebruik. Kaart en winkels: © OpenStreetMap-bijdragers (reservekaart: Esri). ' +
       'Routes: OSRM / FOSSGIS. Prijzen kunnen afwijken van de kassa.</div>' +
       '<button class="btn full" id="forget">Gekozen producten vergeten</button></div>';
     box.innerHTML = html;

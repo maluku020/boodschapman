@@ -25,6 +25,10 @@ jobs:
         run: git clone -q --filter=blob:none --no-checkout https://github.com/supermarkt/checkjebon /tmp/cjb
       - name: Prijzen + acties maken
         run: python3 data/build.py /tmp/cjb /tmp/out
+      - name: Supermarkten van Nederland (1× per week vernieuwen)
+        run: |
+          curl -fsS -o /tmp/stores_old.json "https://raw.githubusercontent.com/${{ github.repository }}/boodschapdata/stores.json" || true
+          python3 data/stores.py /tmp/out /tmp/stores_old.json || echo "::warning::supermarkten ophalen mislukt (de app valt terug op Overpass)"
       - name: Op de tak boodschapdata zetten
         run: |
           cd /tmp/out
