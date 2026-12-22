@@ -3,8 +3,8 @@
 (function () {
   'use strict';
 
-  var OWN_URL = 'https://raw.githubusercontent.com/maluku020/teyfey/boodschapdata/prices.json';
-  var OWN_META = 'https://raw.githubusercontent.com/maluku020/teyfey/boodschapdata/meta.json';
+  var OWN_URL = 'https://raw.githubusercontent.com/maluku020/boodschapman/boodschapdata/prices.json';
+  var OWN_META = 'https://raw.githubusercontent.com/maluku020/boodschapman/boodschapdata/meta.json';
   var CJB_URL = 'https://raw.githubusercontent.com/supermarkt/checkjebon/main/data/supermarkets.json';
   var CACHE_KEY = 'https://boodschapman.local/prices.json';
   var STALE_DAYS = 45;      // prijzen die langer niet veranderd zijn: "oud"

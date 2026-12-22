@@ -13,8 +13,8 @@ android {
         targetSdk = 34
         // GitHub Actions zet GITHUB_RUN_NUMBER: elke build een hogere versie
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-        versionCode = 100 + (run ?: 0)
-        versionName = if (run != null) "1.$run" else "1.0-dev"
+        versionCode = 1000 + (run ?: 0)     // eigen repo sinds build 2.x: altijd hoger dan de oude 1.x
+        versionName = if (run != null) "2.$run" else "2.0-dev"
     }
 
     // Altijd dezelfde sleutel, zodat elke update over de oude app heen installeert
