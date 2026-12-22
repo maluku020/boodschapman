@@ -7,9 +7,9 @@
   var OWN_META = 'https://raw.githubusercontent.com/maluku020/boodschapman/boodschapdata/meta.json';
   var CJB_URL = 'https://raw.githubusercontent.com/supermarkt/checkjebon/main/data/supermarkets.json';
   var CACHE_KEY = 'https://boodschapman.local/prices.json';
+  var CHECK_EVERY = 30 * 60 * 1000;   // elk half uur kijken of GitHub nieuwe prijzen heeft
   var STALE_DAYS = 45;      // prijzen die langer niet veranderd zijn: "oud"
   var DATE_URL = 'https://api.github.com/repos/supermarkt/checkjebon/commits?path=data/supermarkets.json&per_page=1';
-  var MAX_AGE = 12 * 3600 * 1000;   // prijzen hooguit 12 uur oud, daarna opnieuw (Checkjebon ververst 1× per dag)
 
   /* Ketens: naam, kleur op de kaart, en hoe ze in OpenStreetMap heten */
   var CHAINS = {
@@ -140,14 +140,26 @@
     return (older ? 'van vóór ' : 'van ') + d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear();
   }
   function isStale(n) { var d = staleDays(n); return d !== null && d > STALE_DAYS; }
-  // Eén keer: winkels met heel oude prijzen uitzetten (je kunt ze zelf weer aanzetten)
+  // Winkels met heel oude prijzen uitzetten, en weer aanzetten zodra ze nieuwe prijzen hebben.
+  // Zet jij een oude winkel zelf weer aan (userOn), dan blijft hij aan.
   function handleStale() {
-    if (S.cfg.staleDone || !META.fresh) return;
-    var off = [];
-    (DATA || []).forEach(function (c) { if (isStale(c.n) && S.cfg.chains[c.n]) { S.cfg.chains[c.n] = 0; off.push(meta(c.n).name); } });
-    S.cfg.staleDone = 1;
+    if (!META.fresh) return;
+    var auto = S.cfg.autoOff || {}, userOn = S.cfg.userOn || {}, off = [], back = [];
+    if (S.cfg.staleDone && !S.cfg.autoOff) {       // overstap van de oude versie
+      (DATA || []).forEach(function (c) { if (isStale(c.n) && !S.cfg.chains[c.n]) auto[c.n] = 1; });
+    }
+    (DATA || []).forEach(function (c) {
+      var n = c.n;
+      if (isStale(n)) {
+        if (S.cfg.chains[n] && !userOn[n] && !auto[n]) { S.cfg.chains[n] = 0; auto[n] = 1; off.push(meta(n).name); }
+      } else if (auto[n]) {
+        delete auto[n]; delete userOn[n]; S.cfg.chains[n] = 1; back.push(meta(n).name);
+      }
+    });
+    S.cfg.autoOff = auto; S.cfg.userOn = userOn; S.cfg.staleDone = 1;
     save('bm_cfg', S.cfg);
     if (off.length) STALE_NOTE = off;
+    if (back.length) setTimeout(function () { toast(back.join(', ') + ' heeft weer nieuwe prijzen en staat weer aan ✔', 4500); }, 600);
   }
   function renderStatus(msg, err) {
     var el = $('status');
@@ -190,23 +202,35 @@
       });
     });
   }
+  // Prijzen laden: eerst wat je al hebt (cache), dan elk half uur kijken in het kleine meta.json of
+  // GitHub iets nieuws heeft gemaakt; alleen dan het grote bestand opnieuw downloaden.
   function loadPrices(force) {
     var meta0 = load('bm_meta', {});
     renderStatus('<span class="spin"></span> Prijzen laden…');
     return cacheGet().then(function (cached) {
-      var fresh = cached && meta0.at && (Date.now() - meta0.at < MAX_AGE);
       if (cached && !force) useData(cached, meta0);
-      if (fresh && !force) return;
-      if (cached && !force) renderStatus('<span class="spin"></span> Nieuwe prijzen ophalen…');
-      return fetchOwn().catch(function () { return fetchCjb(); }).then(function (res) {
-        var json = JSON.parse(res.txt);
-        if (!json || !json.length) throw new Error('Leeg bestand');
-        cachePut(res.txt);
-        save('bm_meta', res.meta);
-        useData(json, res.meta);
-        if (force) toast('Prijzen bijgewerkt ✔');
-      }).catch(function (e) {
-        if (DATA) { renderStatus(); toast('Nieuwe prijzen lukten niet: ' + nlErr(e)); }
+      var recent = cached && meta0.checked && (Date.now() - meta0.checked < CHECK_EVERY);
+      if (recent && !force) return;
+      if (cached && !force) renderStatus('<span class="spin"></span> Kijken of er nieuwe prijzen zijn…');
+      var full = function () {
+        return fetchOwn().catch(function () { return fetchCjb(); }).then(function (res) {
+          var json = JSON.parse(res.txt);
+          if (!json || !json.length) throw new Error('Leeg bestand');
+          cachePut(res.txt);
+          res.meta.checked = Date.now();
+          save('bm_meta', res.meta);
+          useData(json, res.meta);
+          if (force) toast('Prijzen bijgewerkt ✔');
+        });
+      };
+      var step = (cached && !force && meta0.src === 'github' && meta0.built)
+        ? fetchT(OWN_META, { cache: 'no-store' }, 15000).then(function (r) { return r.json(); }).then(function (m) {
+            if (m.built === meta0.built) { meta0.checked = Date.now(); save('bm_meta', meta0); renderStatus(); return; }
+            return full();
+          })
+        : full();
+      return step.catch(function (e) {
+        if (DATA) { renderStatus(); if (force) toast('Nieuwe prijzen lukten niet: ' + nlErr(e)); }
         else {
           LOAD_ERR = nlErr(e);
           renderStatus('Prijzen laden lukte niet. ' + esc(LOAD_ERR) +
@@ -216,6 +240,13 @@
       });
     });
   }
+  // terug in de app na een tijdje: even kijken of er nieuwe prijzen zijn
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && DATA) {
+      var m = load('bm_meta', {});
+      if (!m.checked || Date.now() - m.checked > CHECK_EVERY) loadPrices(false);
+    }
+  });
 
   function activeChains() {
     if (!DATA) return [];
@@ -322,8 +353,11 @@
       var sub = '', miss = false;
       if (r) {
         var n = Object.keys(r.stores).length;
-        if (!n) { sub = activeChains().length ? 'Niet gevonden — probeer een ander woord' : 'Geen winkels aan (zie Instellingen)'; miss = true; }
-        else sub = 'Gevonden bij ' + n + ' winkel' + (n === 1 ? '' : 's') + (r.target ? ' · ' + BM.sizeLabel(r.target) : '') +
+        var onlyName = r.q && r.q.only ? meta(r.q.only).name : '';
+        if (!n && onlyName && !activeChains().some(function (c) { return c.n === r.q.only; }))
+          { sub = onlyName + ' staat uit of heeft (nog) geen prijzen'; miss = true; }
+        else if (!n) { sub = activeChains().length ? 'Niet gevonden' + (onlyName ? ' bij ' + onlyName : '') + ' — probeer een ander woord' : 'Geen winkels aan (zie Instellingen)'; miss = true; }
+        else sub = (onlyName ? 'Alleen bij ' + onlyName : 'Gevonden bij ' + n + ' winkel' + (n === 1 ? '' : 's')) + (r.target ? ' · ' + BM.sizeLabel(r.target) : '') +
           (r.dropped && r.dropped.length ? ' · zonder "' + r.dropped.join(' ') + '"' : '');
       } else if (!DATA) sub = '…';
       return '<div class="item' + (miss ? ' missing' : '') + '" data-i="' + i + '">' +
@@ -391,9 +425,11 @@
     var saveW = worst ? worst.total - rec.total : 0;
 
     var html = '';
-    if (STALE_NOTE) html += '<div class="card warnc"><b>Let op:</b> ' + esc(STALE_NOTE.join(', ')) + ' staan nu uit. Hun prijzen zijn al heel lang ' +
-      'niet bijgewerkt (soms al een jaar), dus het plan zou niet kloppen. Je kunt ze zelf weer aanzetten bij <b>Instellingen</b>.' +
-      '<button class="btn full" id="stale-ok">Oké</button></div>';
+    if (STALE_NOTE) { var one1 = STALE_NOTE.length === 1;
+      html += '<div class="card warnc"><b>Let op:</b> ' + esc(STALE_NOTE.join(', ')) + (one1 ? ' staat nu uit. Zijn prijzen zijn' : ' staan nu uit. Hun prijzen zijn') +
+      ' al heel lang niet bijgewerkt (soms al een jaar), dus het plan zou niet kloppen. Je kunt ' + (one1 ? 'hem' : 'ze') +
+      ' zelf weer aanzetten bij <b>Instellingen</b>. Komen er weer nieuwe prijzen, dan gaat ' + (one1 ? 'hij' : 'het') + ' vanzelf weer aan.' +
+      '<button class="btn full" id="stale-ok">Oké</button></div>'; }
     html += '<div class="card plan"><h3>💡 SLIMSTE PLAN</h3>' +
       '<div class="big">' + head + ': <span class="eur">' + eur(rec.total) + '</span></div>';
     if (save1 > 0.005) html += '<div class="save">€' + save1.toFixed(2).replace('.', ',') + ' goedkoper dan alles bij ' + esc(meta(one.stores[0]).name) + '</div>';
@@ -587,7 +623,10 @@
     for (var i = 0; i < tabs.length; i++) tabs[i].onclick = function () { show(this.getAttribute('data-v')); };
     $('settings').onclick = function (e) {
       var t = e.target.closest('[data-chain]');
-      if (t) { var k = t.getAttribute('data-chain'); S.cfg.chains[k] = !S.cfg.chains[k] ? 1 : 0; save('bm_cfg', S.cfg);
+      if (t) { var k = t.getAttribute('data-chain'); S.cfg.chains[k] = !S.cfg.chains[k] ? 1 : 0;
+        S.cfg.userOn = S.cfg.userOn || {}; S.cfg.autoOff = S.cfg.autoOff || {};
+        if (S.cfg.chains[k] && isStale(k)) { S.cfg.userOn[k] = 1; delete S.cfg.autoOff[k]; } else delete S.cfg.userOn[k];
+        save('bm_cfg', S.cfg);
         t.classList.toggle('on', !!S.cfg.chains[k]); renderStatus(); recompute(); if (window.DEALS) DEALS.dataChanged(); return; }
       var mx = e.target.closest('#maxs [data-n]');
       if (mx) { S.cfg.maxStores = +mx.getAttribute('data-n'); save('bm_cfg', S.cfg); renderSettings(); recompute(); return; }

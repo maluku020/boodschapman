@@ -62,6 +62,9 @@
     m = s.match(/\s(\d+)\s*$/);
     if (m && !size) { size = { u: 'st', v: parseInt(m[1], 10) }; s = s.replace(m[0], ' '); }
     if (size && !(size.v > 0)) size = null;          // "melk 0l" → geen maat
+    var only = null;
+    words(s).forEach(function (w) { if (CHAIN_WORD[w] && !only) only = CHAIN_WORD[w]; });
+    if (only) s = ' ' + words(s).filter(function (w) { return !CHAIN_WORD[w] && w !== 'albert'; }).join(' ') + ' ';
     var toks = words(s).filter(function (w) { return !STOP[w] && !SIZEW[w] && (w.length > 1 || /\d/.test(w)); });
     toks = toks.map(function (w) { return ALIAS[w] || w; });
     // "verse melk": vers is geen woord in de naam, maar houdbaar wil je dan juist niet
@@ -70,12 +73,15 @@
       toks = toks.filter(function (w) { return w !== 'vers' && w !== 'verse'; });
       avoid = ['houdbare', 'houdbaar', 'hb', 'uht', 'diepvries'];
     }
-    return { raw: raw, qty: Math.max(1, Math.min(qty, 50)), size: size, toks: toks, avoid: avoid, key: toks.join(' ') + (size ? ' |' + size.u + size.v : '') + (avoid.length ? ' |vers' : '') };
+    return { raw: raw, qty: Math.max(1, Math.min(qty, 50)), size: size, toks: toks, avoid: avoid, only: only, key: toks.join(' ') + (size ? ' |' + size.u + size.v : '') + (avoid.length ? ' |vers' : '') + (only ? ' |@' + only : '') };
   }
   // spreektaal → zoals het in de winkel heet
   var ALIAS = { pindakaasje: 'pindakaas', colaatje: 'cola', biertje: 'bier', wcpapier: 'wcpapier', wasmidel: 'wasmiddel',
     afwas: 'afwasmiddel', melkje: 'melk', eitje: 'ei', eieren: 'eieren', ah: 'ah', calve: 'calve' };
-  var STOP = { de: 1, het: 1, een: 1, van: 1, met: 1, en: 1, voor: 1, pak: 1, pakje: 1, fles: 1, zak: 1, doos: 1, potje: 1, pot: 1 };
+  // winkelnaam in je zoekwoord = alleen bij die winkel ("lidl koffie", "melk bij jumbo")
+  var CHAIN_WORD = { ah: 'ah', appie: 'ah', heijn: 'ah', jumbo: 'jumbo', lidl: 'lidl', dirk: 'dirk', plus: 'plus',
+    hoogvliet: 'hoogvliet', deka: 'dekamarkt', dekamarkt: 'dekamarkt', spar: 'spar', vomar: 'vomar', poiesz: 'poiesz', aldi: 'aldi' };
+  var STOP = { bij: 1, albert: 1, de: 1, het: 1, een: 1, van: 1, met: 1, en: 1, voor: 1, pak: 1, pakje: 1, fles: 1, zak: 1, doos: 1, potje: 1, pot: 1 };
 
   /* Woordvormen die niet vanzelf kloppen. Fruit/groente in enkelvoud = meestal een smaakje
      ("yoghurt banaan"), dus enkelvoud zoekt het meervoud (de echte bananen). */
@@ -361,6 +367,7 @@
   // Niets gevonden met álle woorden ("kipfilet beleg")? Dan één woord weglaten: de keuze die
   // in de meeste winkels iets oplevert wint (bij gelijkspel het laatst getypte woord weg).
   function findItem(q, chains, chosen) {
+    if (q.only) chains = chains.filter(function (c) { return c.n === q.only; });
     var r = findItem0(q, chains, chosen);
     if (Object.keys(r.stores).length || q.toks.length < 2) return r;
     var best = null;
