@@ -1,0 +1,36 @@
+{
+ "built": "2026-12-25T14:54:17+00:00",
+ "source": "Checkjebon open data (github.com/supermarkt/checkjebon)",
+ "source_date": "2026-12-12T07:08:06+01:00",
+ "history_days": 56,
+ "history_from": "2026-09-27",
+ "deals": 1215,
+ "counts": {
+  "ah": 16060,
+  "aldi": 0,
+  "dekamarkt": 10688,
+  "dirk": 7425,
+  "ekoplaza": 0,
+  "hoogvliet": 7389,
+  "jumbo": 15397,
+  "lidl": 12280,
+  "plus": 16046,
+  "poiesz": 1697,
+  "spar": 7771,
+  "vomar": 885
+ },
+ "fresh": {
+  "jumbo": "2026-12-12",
+  "lidl": "2026-12-12",
+  "poiesz": "2026-12-12",
+  "spar": "2026-12-12",
+  "aldi": "2026-06-16",
+  "vomar": "2026-05-28",
+  "dirk": "2025-12-14",
+  "ekoplaza": "2025-12-14",
+  "dekamarkt": "2025-11-26",
+  "ah": "2025-11-16",
+  "hoogvliet": "2025-02-13",
+  "plus": "2024-07-17"
+ }
+}
